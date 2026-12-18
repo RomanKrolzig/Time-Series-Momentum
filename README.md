@@ -9,24 +9,6 @@ Python, pandas, walk-forward backtest with a transaction-cost model and a benchm
 > equal-weight benchmark. I report that on purpose: the point of the project is to
 > practise testing a strategy honestly, not to show a good-looking curve.
 
-
-## Strategy specification
-
-1. **Universe:** `ZGLD.SW` (gold), `IWDC.SW` (MSCI World, CHF hedged), `VAGX.SW` (global aggregate bonds, CHF hedged),
-   `CCCHA.SW` (broad commodities, CHF hedged).
-2. **Momentum score:** average of the 3-, 6- and 12-month returns (63, 126, 252 trading days).
-3. **Eligibility:** score > 0 **and** price above its 200-day simple moving average.
-4. **Selection:** the top `N = 2` eligible assets by score, equal weight. If only one asset qualifies it receives
-   100%; if none qualifies the portfolio is in cash. Cash earns 0%.
-5. **Rebalancing:** on the last trading day of each month, using closing prices of that day. The new weights earn the
-   returns from the *next* trading day onward.
-6. **Costs:** 25 bps multiplied by turnover, where turnover is the sum of absolute weight changes.
-7. **Benchmark:** 1/4 in each asset with constant weights and no costs. This slightly favours the benchmark, since the
-   strategy pays costs and the benchmark does not.
-8. **Metrics:** CAGR, annualised volatility (daily standard deviation x sqrt(252)), maximum drawdown, and
-   "Sharpe" = CAGR / volatility with a 0% risk-free rate. This is a simplification: it uses the geometric
-   return and ignores the risk-free rate.
-
 ## About
 
 I am a physics Master's student at ETH Zurich (graduating May 2027) with a background in stochastic methods, Monte Carlo
@@ -34,3 +16,38 @@ simulation and statistical data analysis. I am looking for an internship or juni
 quantitative research. This project is how I am teaching myself the finance side.
 
 Contact: roman.krolzig@gmail.com
+
+## Investment Universe
+
+The strategy trades five liquid ETFs listed on the SIX Swiss Exchange:
+
+| Ticker | Asset Class / Exposure |
+| :--- | :--- |
+| `ZGLD.SW` | Gold |
+| `IWDC.SW` | Developed Markets Equities (CHF Hedged) |
+| `CCCHA.SW` | Swiss Equities / Broad Exposure |
+| `CSBGC7.SW` | Swiss Government Bonds |
+| `EIMI.SW` | Emerging Markets Equities |
+
+*Note: Transaction costs are modeled at **25 bps (0.25%)** per trade (`COST_BPS`).*
+
+---
+
+## Strategy Methodology
+
+### 1. Base Strategy (`calculate_target_weights`)
+The core allocation engine follows a disciplined, rules-based momentum and risk-parity approach:
+* **Momentum Ranking:** Assets are ranked by an equally weighted average of their **3-month, 6-month, and 12-month** returns.
+* **Trend Filter:** Only assets trading above their **150-day Simple Moving Average (SMA)** are eligible for investment. Assets below their 150-day SMA are excluded (allocating to cash if fewer than 3 assets qualify).
+* **Selection:** The **top 3** qualifying assets are selected.
+* **Position Sizing:** Selected assets are weighted using **inverse-volatility weighting** to balance risk contributions.
+* **Risk Constraints:**
+  * **Single-Asset Cap:** Maximum weight of **60%** per ETF.
+  * **Volatility Target:** Portfolio exposure is scaled to a **30% annualized volatility target**, with any unallocated weight held in cash.
+
+### 2. Machine Learning Overlay (`calculate_ml_adjusted_weights`)
+An optional ML layer tilts the base strategy's active weights based on short-term predictive signals:
+* **Model:** Multi-output **Ridge Regression** (`alpha=1.0`).
+* **Target:** Non-overlapping **21-day forward returns**.
+* **Features:** 15 engineered momentum features derived from the asset universe.
+* **Weight Adjustment:** The model tilts active base weights by up to **±25%**, after which the **60% single-asset cap** and **30% annualized volatility target** are re-applied.
